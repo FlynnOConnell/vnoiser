@@ -2036,10 +2036,13 @@ class EventCurationDashboard:
         if label_filter == "all":
             visible = np.arange(len(self.candidates.indices), dtype=int)
         else:
+            # the shown label: a manual yes/no, else the auto call, so "yes"
+            # and "no" include auto_yes / auto_no and "unlabeled" is only
+            # what neither the user nor the auto rules have decided
             visible = np.asarray(
                 [
-                    i for i, key in enumerate(self.event_keys)
-                    if self.labels.get(key, "unlabeled") == label_filter
+                    i for i in range(len(self.event_keys))
+                    if self._label_for_index(i).removeprefix("auto_") == label_filter
                 ],
                 dtype=int,
             )

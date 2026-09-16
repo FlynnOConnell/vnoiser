@@ -33,6 +33,10 @@ class cwtReducerConfig:
     fast_upthres: float = 2.5
     # keep bands above 75 hz complex as the original did; false takes the real part first
     complex_bands: bool = False
+    # savgol windows smoothing the band envelopes (bands up to 15, 50, 75 hz), in samples at
+    # smooth_windows_fs; the reducer rescales them to its own frame rate, odd, at least 3
+    smooth_windows: tuple = (41, 21, 11)
+    smooth_windows_fs: float = 1075.2688
 
 
 @dataclass
@@ -172,19 +176,26 @@ class FrequencyClusterer:
 # =====================================================================
 
 class WaveletReducer:
-    def __init__(self, cluster_result, coeff, freqs, scales, config: cwtReducerConfig = None):
+    def __init__(self, cluster_result, coeff, freqs, scales, config: cwtReducerConfig = None, fs=None):
         self.cluster_result = cluster_result
         self.coeff = coeff
         self.freqs = freqs
         self.scales = scales
+        self.fs = fs
 
         # use provided config or defaults
         self.config = config or cwtReducerConfig()
+
+    def smoothing_windows(self):
+        """The three savgol window lengths at this frame rate (the config's at its own)."""
+        k = float(self.fs) / float(self.config.smooth_windows_fs) if self.fs else 1.0
+        return tuple(max(3, int(round(w * k)) | 1) for w in self.config.smooth_windows)
 
     def reduce_and_threshold(self):
         event_onsets = {}
         reduced_coeff, reduced_freq, reduced_scale = [], [], []
         selected_clu = []
+        slow_w, mid_w, fast_w = self.smoothing_windows()
 
         for i, freq_id in enumerate(np.unique(self.cluster_result[self.config.cluster_label])):
             freq_range = self.cluster_result[self.config.cluster_freq][freq_id]
@@ -201,17 +212,17 @@ class WaveletReducer:
 
             # smoothed bands are real either way, the fit runs on the real part
             if max_f <= 15:
-                avg_coeff = savgol_filter(avg_coeff.real, window_length=41, polyorder=1)
+                avg_coeff = savgol_filter(avg_coeff.real, window_length=slow_w, polyorder=1)
                 max_coeff_sm = np.max(avg_coeff)
                 if max_coeff_sm != 0:
                     avg_coeff = avg_coeff * (max_coeff / max_coeff_sm)
             elif 15 < max_f <= 50:
-                avg_coeff = savgol_filter(avg_coeff.real, window_length=21, polyorder=1)
+                avg_coeff = savgol_filter(avg_coeff.real, window_length=mid_w, polyorder=1)
                 max_coeff_sm = np.max(avg_coeff)
                 if max_coeff_sm != 0:
                     avg_coeff = avg_coeff * (max_coeff / max_coeff_sm)
             elif 50 < max_f <= 75:
-                avg_coeff = savgol_filter(avg_coeff.real, window_length=11, polyorder=1)
+                avg_coeff = savgol_filter(avg_coeff.real, window_length=fast_w, polyorder=1)
                 max_coeff_sm = np.max(avg_coeff)
                 if max_coeff_sm != 0:
                     avg_coeff = avg_coeff * (max_coeff / max_coeff_sm)
@@ -582,6 +593,7 @@ class Denoiser:
             freqs,
             self.freq_scales,
             config=self.cfg_reducer,
+            fs=self.fs,
         ).reduce_and_threshold()
 
     def _adaptive_threshold(self, reduced):

@@ -257,3 +257,31 @@ def test_end_to_end_scan_35_from_the_packaged_pickle(tmp_path):
         diff = np.abs(trace - theirs.traces["35"][name])
         assert np.median(diff) < 1e-6 and (diff < 1e-5).mean() > 0.999, name
     assert ours.fs == {"35": 1075}
+
+
+def test_reducer_smoothing_windows_follow_the_frame_rate():
+    """The band-envelope smoothing is 41 / 21 / 11 samples at the archive's rate and the same
+    milliseconds elsewhere, so a 30 ms event at 208 Hz denoises to one peak at its centre
+    instead of two on its flanks."""
+    from vnoiser.denoiser import WaveletReducer, cwtReducerConfig
+
+    cluster = {"sublabels": np.array([0]), "subfreqs": {0: [1.0]}}
+    reducer = WaveletReducer(cluster, np.zeros((1, 8)), np.array([1.0]), np.array([1.0]), cwtReducerConfig())
+    assert reducer.smoothing_windows() == (41, 21, 11)
+    reducer.fs = 1075.2688
+    assert reducer.smoothing_windows() == (41, 21, 11)
+    reducer.fs = 1000 / 4.8
+    assert reducer.smoothing_windows() == (9, 5, 3)
+    fs = 1000 / 4.8
+    rng = np.random.default_rng(0)
+    t = np.arange(int(6 * fs)) / fs
+    z = rng.normal(0, 1, t.size)
+    for centre in (1.5, 3.5):
+        z += 6 * np.exp(-0.5 * ((t - centre) / 0.0125) ** 2)
+    scales = np.logspace(0, np.log10(1000 * fs / 1075.2688), 100)
+    model = Denoiser.upstream(fs, freq_scales=scales)
+    result = process_domain(z, fs, denoiser=model, spike_cfg=SpikeDetectConfig(bp=(2.0, 95.0), distance_samples=1))
+    peaks = np.asarray(result.peaks)
+    assert any(abs(int(p) - round(1.5 * fs)) <= 2 for p in peaks)
+    assert any(abs(int(p) - round(3.5 * fs)) <= 2 for p in peaks)
+

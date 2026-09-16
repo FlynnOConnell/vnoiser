@@ -4384,6 +4384,8 @@ name = "vnoiser"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "h5py", version = "3.14.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "h5py", version = "3.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "numpy", version = "2.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
@@ -4426,6 +4428,7 @@ reference = [
 [package.metadata]
 requires-dist = [
     { name = "anywidget", marker = "extra == 'notebook'", specifier = ">=0.9" },
+    { name = "h5py", specifier = ">=3.8" },
     { name = "h5py", marker = "extra == 'reference'", specifier = ">=3.8" },
     { name = "ipykernel", marker = "extra == 'notebook'", specifier = ">=6.29" },
     { name = "ipywidgets", marker = "extra == 'notebook'", specifier = ">=8.1" },
