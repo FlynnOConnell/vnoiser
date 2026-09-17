@@ -107,7 +107,9 @@ class DomainResult:
 
     ``rescaled_signal`` is complex when the reducer kept complex bands;
     ``peaks`` is None when detection was skipped; ``cwt`` holds
-    ``(coefficients (S, T), frequencies (S,))`` only when kept for saving.
+    ``(coefficients (S, T), frequencies (S,))`` only when kept for saving;
+    ``timing`` is seconds per stage (the denoiser's ``timing_`` plus
+    ``baseline_100hz`` and ``peaks``).
     """
 
     rescaled_signal: np.ndarray
@@ -116,6 +118,7 @@ class DomainResult:
     envelope_lp: np.ndarray
     peaks: np.ndarray | None = None
     cwt: tuple | None = None
+    timing: dict | None = None
 
     @property
     def trace(self) -> np.ndarray:

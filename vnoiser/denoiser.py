@@ -1,3 +1,5 @@
+import time
+
 import numpy as np
 import pywt
 from dataclasses import dataclass
@@ -416,9 +418,18 @@ class Denoiser:
     fir_odd_taps : bool, default True
         Trim the FIR baseline filter to an odd tap count; see
         :func:`fir_lowpass`.
+    cwt_method : {"fft", "conv"}, default "fft"
+        How :func:`pywt.cwt` convolves: ``"fft"`` is O(N log N) per scale,
+        ``"conv"`` (pywt's default) is a direct convolution with a wavelet
+        16 scales long, O(N x scale) per scale, which at 100 scales up to
+        1000 and a few hundred thousand samples is minutes per trace where
+        ``"fft"`` is seconds. The two agree to about 1e-12.
 
     Attributes
     ----------
+    timing_ : dict or None
+        Seconds of each stage of the most recent run: ``cwt`` (0 when the
+        transform was given), ``cluster``, ``reduce``, ``mask``, ``baseline``.
     coeff_ : np.ndarray or None
         CWT coefficients from the most recent run.
     freqs_ : np.ndarray or None
@@ -455,9 +466,11 @@ class Denoiser:
         cfg_reducer=None,
         cfg_thres=None,
         fir_odd_taps=True,
+        cwt_method="fft",
     ):
         self.fs = fs
         self.wavelet = wavelet
+        self.cwt_method = cwt_method
         self.freq_scales = (
             np.asarray(freq_scales) if freq_scales is not None
             else np.logspace(np.log10(1), np.log10(1000), num=100)
@@ -470,6 +483,7 @@ class Denoiser:
         self.cfg_thres = cfg_thres or thresConfig(thres_type="soft")
 
         # populated by run() — exposed for downstream inspection / plotting
+        self.timing_ = None
         self.coeff_ = None
         self.freqs_ = None
         self.cluster_result_ = None
@@ -519,6 +533,7 @@ class Denoiser:
             "lp_cutoff": float(self.lp_cutoff),
             "fir_window_ms": float(self.fir_window_ms),
             "fir_odd_taps": bool(self.fir_odd_taps),
+            "cwt_method": self.cwt_method,
             "clustering": asdict(self.cfg_clust),
             "reducer": asdict(self.cfg_reducer),
             "threshold": asdict(self.cfg_thres),
@@ -548,6 +563,7 @@ class Denoiser:
             scales=self.freq_scales,
             wavelet=self.wavelet,
             sampling_period=1 / self.fs,
+            method=self.cwt_method,
         )
         return coefficients, frequencies
 
@@ -686,8 +702,10 @@ class Denoiser:
             Sorted frame indices of detected event starts (across all clusters).
         """
         dfof = np.asarray(dfof).flatten()
+        timing = {}
 
         # 3 — CWT
+        t0 = time.perf_counter()
         if cwt is None:
             coeff, freqs = self._cwt(dfof)
         else:
@@ -699,27 +717,37 @@ class Denoiser:
                     f"cwt coefficients {coeff.shape} do not match "
                     f"{self.freq_scales.size} scales x {dfof.size} samples"
                 )
+        timing["cwt"] = time.perf_counter() - t0 if cwt is None else 0.0
         self.coeff_, self.freqs_ = coeff, freqs
 
         # 4 — frequency clustering
+        t0 = time.perf_counter()
         cluster_result = self._cluster(coeff, freqs)
+        timing["cluster"] = time.perf_counter() - t0
         self.cluster_result_ = cluster_result
 
         # 5 — reduce + threshold
+        t0 = time.perf_counter()
         reduced = self._reduce(cluster_result, coeff, freqs)
+        timing["reduce"] = time.perf_counter() - t0
         self.reduced_ = reduced
 
         # 6 — adaptive mask + sum
+        t0 = time.perf_counter()
         thres_result = self._adaptive_threshold(reduced)
+        timing["mask"] = time.perf_counter() - t0
         self.threshold_result_ = thres_result
 
         # 7 — FIR low-pass baseline + event reconstruction
         rescaled_signal = thres_result['rescaled_signal']    # (1, n_frame)
         self.rescaled_signal_ = rescaled_signal[0]
+        t0 = time.perf_counter()
         lp_dfof = self._fir_lowpass(dfof)                    # (n_frame,)
+        timing["baseline"] = time.perf_counter() - t0
         self.lp_dfof_ = lp_dfof
         denoised = rescaled_signal[0] + lp_dfof              # (n_frame,)
         self.denoised_ = denoised
+        self.timing_ = timing
 
         # event indices
         starts, ranges = self._collect_event_indices(reduced['event_onsets'])
