@@ -729,9 +729,50 @@ def test_auto_pass_settings_are_saved_and_restored_per_recording(tmp_path, monke
 
     reloaded._select_event(0)
     reloaded.yes_button.click()
-    event = next(iter(json.loads(reloaded.label_path.read_text())["events"].values()))
+    event = json.loads(reloaded.label_path.read_text())["events"][reloaded.event_keys[0]]
     assert event["auto_pass_amplitude"] == pytest.approx(5.0)
     assert event["waveform_rejection"] is False
+
+
+@pytest.mark.parametrize("mode", ["fast", "slow"])
+def test_auto_passed_events_are_saved_beside_manual_labels(tmp_path, monkeypatch, mode):
+    recording = tmp_path / "sample_mini.mat"
+    _write_recording(recording)
+    _install_fake_pipeline(monkeypatch, event_indices=(700, 1500, 2300))
+
+    dashboard = EventCurationDashboard(data_path=tmp_path, mode=mode, auto_load=False)
+    dashboard._load_selected_recording(None)
+    assert [dashboard._label_for_index(i) for i in range(3)] == ["auto_yes"] * 3
+    dashboard._select_event(2)
+    dashboard.no_button.click()
+
+    events = json.loads(dashboard.label_path.read_text())["events"]
+    saved = [events[key] for key in dashboard.event_keys]
+    assert [event["label"] for event in saved] == ["yes", "yes", "no"]
+    assert [event["manual_label"] for event in saved] == ["unlabeled", "unlabeled", "no"]
+    assert [event["curation_state"] for event in saved] == ["auto", "auto", "manual"]
+
+    # a candidate the rules reject is not an event
+    dashboard.initial_template_scores = np.array([0.0, 1.0, 1.0])
+    dashboard._save_labels()
+    events = json.loads(dashboard.label_path.read_text())["events"]
+    assert sorted(events) == sorted(dashboard.event_keys[1:])
+
+    # an auto-passed event read back is still an auto call, not a manual label
+    reloaded = EventCurationDashboard(data_path=tmp_path, mode=mode, auto_load=False)
+    reloaded._load_selected_recording(None)
+    assert reloaded.labels == {dashboard.event_keys[2]: "no"}
+    assert reloaded._label_for_index(1) == "auto_yes"
+    assert reloaded.retained_event_indices.tolist() == [2300]
+
+    # amplitudes are 4, 5, 6: a threshold of 4.5 drops the first candidate
+    # and anything saved for it
+    reloaded._save_labels()
+    assert len(json.loads(reloaded.label_path.read_text())["events"]) == 3
+    reloaded.threshold_slider.value = 4.5
+    events = json.loads(reloaded.label_path.read_text())["events"]
+    assert sorted(events) == sorted(reloaded.event_keys)
+    assert len(events) == 2
 
 
 def test_manual_mode_hides_auto_pass_controls(tmp_path, monkeypatch):
@@ -884,7 +925,7 @@ def test_pc1_and_cosine_settings_are_saved_and_restored_per_recording(tmp_path, 
 
     reloaded._select_event(0)
     reloaded.yes_button.click()
-    event = next(iter(json.loads(reloaded.label_path.read_text())["events"].values()))
+    event = json.loads(reloaded.label_path.read_text())["events"][reloaded.event_keys[0]]
     assert event["auto_pass_pc1"] == pytest.approx(line)
     assert event["auto_pass_pc1_side"] == "left"
     assert event["auto_template_threshold"] == pytest.approx(0.6)
