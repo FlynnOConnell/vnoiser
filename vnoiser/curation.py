@@ -608,6 +608,7 @@ class EventCurationDashboard:
             key: value.get("label", "unlabeled")
             for key, value in events.items()
             if value.get("label", "unlabeled") != "unlabeled"
+            and value.get("curation_state") != "auto"
         }
         return events, labels
 
@@ -620,12 +621,20 @@ class EventCurationDashboard:
         if self.recording is None:
             return
 
-        events = dict(self.saved_events)
+        recording_id = self._recording_label_id(self.recording.path)
+        # this recording's auto-passed events are rewritten from the candidates below
+        events = {
+            key: event
+            for key, event in self.saved_events.items()
+            if event.get("curation_state") != "auto"
+            or event.get("recording") != recording_id
+        }
         threshold_indices = set(self.threshold_event_indices.tolist())
         seed_indices = set(self.seed_indices.tolist())
         for i, key in enumerate(self.event_keys):
-            label = self.labels.get(key, "unlabeled")
-            if label == "unlabeled":
+            manual_label = self.labels.get(key, "unlabeled")
+            initial_call = self._initial_auto_call_for_index(i)
+            if manual_label == "unlabeled" and initial_call != "pass":
                 events.pop(key, None)
                 continue
 
@@ -638,18 +647,19 @@ class EventCurationDashboard:
             )
             score = self.template_scores[i] if len(self.template_scores) else np.nan
             initial_score = self._initial_template_score_for_index(i)
-            initial_call = self._initial_auto_call_for_index(i)
             candidate_source = (
                 "threshold"
                 if int(self.candidates.indices[i]) in threshold_indices
                 else "retained_manual"
             )
             events[key] = {
-                "label": label,
-                "manual_label": label,
-                "curation_state": "manual",
+                "label": "yes" if manual_label == "unlabeled" else manual_label,
+                "manual_label": manual_label,
+                "curation_state": (
+                    "auto" if manual_label == "unlabeled" else "manual"
+                ),
                 "mode": self.mode,
-                "recording": self._recording_label_id(self.recording.path),
+                "recording": recording_id,
                 "filename": self.recording.path.name,
                 "source_event_index": int(source_event_index),
                 "source_aligned_index": int(source_aligned_index),
@@ -688,7 +698,6 @@ class EventCurationDashboard:
             }
 
         self.saved_events = events
-        recording_id = self._recording_label_id(self.recording.path)
         saved_thresholds = dict(
             self.saved_candidate_detection.get("thresholds", {})
         )
@@ -733,7 +742,7 @@ class EventCurationDashboard:
         }
         self.saved_candidate_detection = candidate_detection
         payload = {
-            "version": 4,
+            "version": 5,
             "mode": self.mode,
             "data_path": str(self.data_path),
             "candidate_detection": candidate_detection,
@@ -943,7 +952,10 @@ class EventCurationDashboard:
         source_offset = int(self.recording.metadata.get("window_start_index", 0))
         retained = []
         for key, event in self.saved_events.items():
-            if event.get("label") not in {"yes", "no"}:
+            if (
+                event.get("label") not in {"yes", "no"}
+                or event.get("curation_state") == "auto"
+            ):
                 continue
             if (
                 event.get("recording") != recording_id
@@ -2599,6 +2611,8 @@ class EventCurationDashboard:
             self._rebuild_candidates(preserve_key=current_key)
             self._set_loaded_controls(True)
             self._refresh_all()
+            # the rebuild may have dropped the candidate the first save auto-passed
+            self._save_labels()
             return
         self._refresh_visible(reselect=False)
         self._draw_template()

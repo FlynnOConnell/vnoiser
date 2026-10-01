@@ -232,11 +232,14 @@ PF/
     └── slow_template_curation.json
 ```
 
-Each manually curated event stores its recording identifier, source sample and
-time, aligned sample, amplitude, current template similarity, initial automatic
-call, manual label, and update time. Each mode file also stores the selected
-candidate threshold, auto-pass amplitude, and waveform-rejection state
-separately for every recording.
+Each event with a manual label, and each event the auto rules pass, stores its
+recording identifier, source sample and time, aligned sample, amplitude, current
+template similarity, initial automatic call, manual label, and update time.
+`label` is the shown decision (`yes` or `no`); `curation_state` is `manual` for a
+label set by hand and `auto` for an auto-passed event, whose `manual_label` is
+`unlabeled`. Candidates the rules reject or leave undecided are not stored. Each
+mode file also stores the selected candidate threshold, auto-pass amplitude, and
+waveform-rejection state separately for every recording.
 
 The dashboard never modifies the source pickle files. To transfer curation with
 a dataset, include the experiment's `.curation/` directory.
