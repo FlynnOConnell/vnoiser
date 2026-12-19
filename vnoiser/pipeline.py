@@ -90,6 +90,7 @@ def process_domain(
     detect: bool = True,
     keep_cwt: bool = False,
     cwt=None,
+    full_baseline: bool = False,
 ) -> DomainResult:
     """Stages 2-5 on one z-scored trace.
 
@@ -107,6 +108,8 @@ def process_domain(
         Keep the wavelet coefficients on the result (for ``cwts.h5``).
     cwt : tuple of (coefficients, frequencies), optional
         A saved transform of ``z`` to reuse (see :meth:`Denoiser.run`).
+    full_baseline : bool, default False
+        Add the whole 1 Hz baseline to the final trace (see :func:`final_trace`).
     """
     z = np.asarray(z, dtype=float).ravel()
     model = denoiser or Denoiser.upstream(fs_hz)
@@ -123,6 +126,7 @@ def process_domain(
         envelope_lp=np.abs(hilbert(lp1)),
         cwt=(model.coeff_, model.freqs_) if keep_cwt else None,
         timing=timing,
+        full_baseline=full_baseline,
     )
     if detect:
         # the archive's notebooks ran the detector at floor(fs), the value in fs_scans.pkl

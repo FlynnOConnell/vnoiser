@@ -82,6 +82,7 @@ def test_final_trace_is_the_real_part_plus_the_baseline_start():
     rescaled = np.array([1 + 1j, 2 - 1j, 0.5 + 0j])
     lp = np.array([0.25, 0.5, 0.75])
     assert np.allclose(final_trace(rescaled, lp), [1.25, 2.25, 0.75])
+    assert np.allclose(final_trace(rescaled, lp, full_baseline=True), [1.25, 2.5, 1.25])
 
 
 def test_upstream_preset_and_precomputed_cwt():

@@ -88,17 +88,17 @@ def final_domain_name(name: str) -> str:
     return FINAL_DOMAIN_NAMES.get(str(name), str(name))
 
 
-def final_trace(rescaled_signal, lp_fir1hz) -> np.ndarray:
-    """The curated trace: the real part of the masked wavelet sum, shifted by
-    the first sample of the 1 Hz baseline.
+def final_trace(rescaled_signal, lp_fir1hz, full_baseline: bool = False) -> np.ndarray:
+    """The curated trace: the real part of the masked wavelet sum plus the
+    1 Hz baseline's first sample, or the whole baseline with ``full_baseline``.
 
-    That constant is what the archive's ``denoised_trace_scans.pkl`` carries
-    over ``real(rescaled_signal)`` (checked on every trace of
-    ``stan112_expt12``); the baseline itself is not added.
+    The first sample is what ``stan112_expt12``'s ``denoised_trace_scans.pkl``
+    carries over ``real(rescaled_signal)``; ``stan110_expt1``'s carries the
+    whole baseline.
     """
     rescaled_signal = np.asarray(rescaled_signal).ravel()
     lp_fir1hz = np.asarray(lp_fir1hz, dtype=float).ravel()
-    return np.real(rescaled_signal) + float(lp_fir1hz[0])
+    return np.real(rescaled_signal) + (lp_fir1hz if full_baseline else float(lp_fir1hz[0]))
 
 
 @dataclass
@@ -119,10 +119,11 @@ class DomainResult:
     peaks: np.ndarray | None = None
     cwt: tuple | None = None
     timing: dict | None = None
+    full_baseline: bool = False
 
     @property
     def trace(self) -> np.ndarray:
-        return final_trace(self.rescaled_signal, self.lp_fir1hz)
+        return final_trace(self.rescaled_signal, self.lp_fir1hz, self.full_baseline)
 
 
 class PfWriter:
